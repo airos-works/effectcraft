@@ -55,6 +55,9 @@
 #include <Window.h>
 
 #include <dlfcn.h>
+
+// air/OS Mobile (the mobile view): vendored, as older SDKs lack it.
+#include "mobile-kit/MobileKit.h"
 #include <math.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -140,6 +143,10 @@ enum {
 	PC_COLORS = 18,
 	PC_MENU = 19,
 	PC_SCREEN_PICK = 20,
+	// air/OS Mobile: the window's presentation changed (x 1 mobile, 0
+	// desktop), and an action sheet's answer (id, x the item or -1).
+	PC_MOBILE_VIEW = 22,
+	PC_SHEET_ANSWER = 23,
 };
 
 static const uint32 kDialogAnswer = 'dcDA';
@@ -154,6 +161,11 @@ static const uint32 kMenuClose = 'pcMc';
 
 
 // #pragma mark - Event queue
+
+// An action sheet's choice (pc_host_action_sheet): "id", "index" (-1 Cancel).
+static const uint32 kSheetAnswer = 'pcAS';
+// Whether egui has a text field focused (pc_host_text_input): "wanted".
+static const uint32 kTextInput = 'pcTI';
 
 
 struct QueuedEvent {
@@ -317,6 +329,9 @@ enum {
 
 class PcView : public BView {
 public:
+	// air/OS Mobile: a finger's touch scrolling follows it by pixels.
+	void SetMobile(bool mobile) { fMobile = mobile; }
+
 	PcView(BRect frame, int32 id)
 		:
 		BView(frame, "canvas", B_FOLLOW_ALL_SIDES, B_WILL_DRAW | B_FRAME_EVENTS),
@@ -549,12 +564,21 @@ public:
 				// A wheel's whole steps, or a touchpad's scroll gesture
 				// (air/OS): its unrounded steps, and the gesture's phase in
 				// clicks (1 began, 2 changed, 3 ended), repeat 1 for the
-				// precise deltas.
+				// precise deltas; repeat 2 for a finger's touch scrolling in
+				// air/OS Mobile, whose deltas are the pixels it moved.
 				PcEvent event = MakeEvent(PC_WHEEL, fId);
 				message->FindInt32("be:device_subtype", &event.subtype);
 				float dx, dy;
 				int32 phase;
-				if (message->FindInt32("be:wheel_phase", &phase) == B_OK
+				if (fMobile
+					&& message->FindInt32("be:wheel_phase", &phase) == B_OK
+					&& message->FindFloat("be:wheel_pixel_delta_x", &dx) == B_OK
+					&& message->FindFloat("be:wheel_pixel_delta_y", &dy) == B_OK) {
+					event.dx = dx;
+					event.dy = dy;
+					event.clicks = phase;
+					event.repeat = 2;
+				} else if (message->FindInt32("be:wheel_phase", &phase) == B_OK
 					&& message->FindFloat("be:wheel_precise_delta_x", &dx) == B_OK
 					&& message->FindFloat("be:wheel_precise_delta_y", &dy) == B_OK) {
 					event.dx = dx;
@@ -672,6 +696,7 @@ public:
 	}
 
 private:
+	bool fMobile = false;
 	int32 fId;
 	BBitmap* fBitmap;
 	float fScale;
@@ -813,6 +838,22 @@ public:
 				// The interface's close, with its Save Changes prompt.
 				PostMessage(B_QUIT_REQUESTED);
 				break;
+			case BMobileKit::B_MOBILE_VIEW_CHANGED:
+				// It can come again with the same mode (the shell recovering).
+				SetMobileView(message->GetBool("mobile", false));
+				break;
+			case kTextInput:
+				fTextWanted = message->GetBool("wanted", false);
+				UpdateInputMethodAware();
+				break;
+			case kSheetAnswer:
+			{
+				PcEvent event = MakeEvent(PC_SHEET_ANSWER, fId);
+				event.id = message->GetInt32("id", 0);
+				event.x = message->GetInt32("index", -1);
+				Push(event);
+				break;
+			}
 			default:
 				BWindow::MessageReceived(message);
 		}
@@ -838,13 +879,27 @@ public:
 			if (bar != NULL) {
 				AddChild(bar);
 				SetKeyMenuBar(bar);
+				// The touch layout has no menu bar: it comes back with the
+				// desktop's.
+				if (fMobile)
+					bar->Hide();
 			}
 		}
 		LayoutCanvas();
 		// The window grows by the menu bar (or shrinks when it goes), so the
 		// canvas keeps its size and minimum.
 		int32 delta = fViewTop - oldTop;
-		if (delta != 0 && !fFullscreen) {
+		if (fMobile) {
+			// The desktop size limits come back when the mobile view ends:
+			// those grow by the menu bar instead.
+			if (bar != NULL && oldTop == 0 && !fMenuBarInLimits) {
+				float width, height;
+				bar->GetPreferredSize(&width, &height);
+				fDesktopLimits.top += height + 1;
+				fDesktopLimits.bottom += height + 1;
+				fMenuBarInLimits = true;
+			}
+		} else if (delta != 0 && !fFullscreen) {
 			float minWidth, maxWidth, minHeight, maxHeight;
 			GetSizeLimits(&minWidth, &maxWidth, &minHeight, &maxHeight);
 			SetSizeLimits(minWidth, maxWidth, minHeight + delta,
@@ -856,7 +911,7 @@ public:
 	void LayoutCanvas()
 	{
 		float top = 0;
-		if (fMenuBar != NULL) {
+		if (fMenuBar != NULL && !fMobile) {
 			float width, height;
 			fMenuBar->GetPreferredSize(&width, &height);
 			fMenuBar->ResizeTo(Bounds().Width(), height);
@@ -866,6 +921,64 @@ public:
 		fView->MoveTo(0, top);
 		fView->ResizeTo(bounds.Width(), std::max(bounds.Height() - top, 0.0f));
 		fViewTop = (int32_t)top;
+	}
+
+	// air/OS Mobile: the shell's touch presentation (true) or the desktop's.
+	// The menu bar goes and the size limits are lifted while mobile, so the
+	// shell can fit the window between its panels; the interface is told to
+	// draw its touch layout. Called with the window locked (or before it is
+	// first shown).
+	void SetMobileView(bool mobile)
+	{
+		if (mobile == fMobile)
+			return;
+		fMobile = mobile;
+		if (mobile) {
+			GetSizeLimits(&fDesktopLimits.left, &fDesktopLimits.right,
+				&fDesktopLimits.top, &fDesktopLimits.bottom);
+			fMenuBarInLimits = fMenuBar != NULL;
+			SetSizeLimits(0, 32768, 0, 32768);
+			if (fMenuBar != NULL && !fMenuBar->IsHidden())
+				fMenuBar->Hide();
+		} else {
+			if (fMenuBar != NULL && fMenuBar->IsHidden())
+				fMenuBar->Show();
+			SetSizeLimits(fDesktopLimits.left, fDesktopLimits.right,
+				fDesktopLimits.top, fDesktopLimits.bottom);
+		}
+		LayoutCanvas();
+		fView->SetMobile(mobile);
+		UpdateInputMethodAware();
+		PcEvent event = MakeEvent(PC_MOBILE_VIEW, fId);
+		event.x = mobile ? 1 : 0;
+		Push(event);
+	}
+
+	bool IsMobileView() const { return fMobile; }
+
+	// air/OS Mobile: the shell's keyboard comes up when an input method
+	// aware view has the focus, so in the mobile view the canvas is one only
+	// while egui has a text field focused (the desktop's view never is).
+	// The focus is given again, which tells the input server.
+	void UpdateInputMethodAware()
+	{
+		bool aware = fMobile && fTextWanted;
+		uint32 flags = fView->Flags();
+		if (aware == ((flags & B_INPUT_METHOD_AWARE) != 0))
+			return;
+		fView->SetFlags(aware ? flags | B_INPUT_METHOD_AWARE
+			: flags & ~B_INPUT_METHOD_AWARE);
+		if (fView->IsFocus()) {
+			fView->MakeFocus(false);
+			fView->MakeFocus(true);
+		}
+	}
+
+	// Called by pc_host_text_input under the windows' lock: true when the
+	// state changed.
+	bool SetTextWantedSoon(bool wanted)
+	{
+		return fTextWantedSoon.exchange(wanted) != wanted;
 	}
 
 	// BDirectWindow's Zoom(BPoint, float, float) hides BWindow's Zoom().
@@ -967,6 +1080,13 @@ private:
 	int32 fId;
 	PcView* fView;
 	BMenuBar* fMenuBar = NULL;
+	// air/OS Mobile: in the touch presentation, and the desktop's size
+	// limits (left/right: width, top/bottom: height) to restore.
+	bool fMobile = false;
+	BRect fDesktopLimits;
+	bool fTextWanted = false;
+	std::atomic<bool> fTextWantedSoon{false};
+	bool fMenuBarInLimits = false;
 	// Read by the direct daemon thread without the window lock.
 	std::atomic<int32_t> fViewTop;
 
@@ -1786,6 +1906,13 @@ pc_host_open_window(const char* title, float x, float y, float width,
 		window->Zoom();
 	if ((flags & PC_WINDOW_FULLSCREEN) != 0)
 		window->SetFullscreen(true);
+	// air/OS Mobile: the main window takes the touch presentation while the
+	// shell runs (it fits the window between its panels).
+	if (id == sMainWindow) {
+		BMobileKit::PrepareWindow(window, [window](bool mobile) {
+			window->SetMobileView(mobile);
+		});
+	}
 	// A window made hidden stays locked by its maker (as BWindow's
 	// constructor leaves it) until it is first shown.
 	if ((flags & PC_WINDOW_HIDDEN) == 0)
@@ -2641,4 +2768,151 @@ pc_host_displays()
 }
 
 
+}
+
+
+// #pragma mark - air/OS Mobile
+
+
+// The touch target (Mobile Kit's TargetSize()), in pixels.
+extern "C" float
+pc_host_touch_target()
+{
+	return BMobileKit::TargetSize();
+}
+
+
+// The kit's material colours (CurrentSkin()) as RGBA, in the Skin struct's
+// order; answers how many were written and whether they are graphite.
+extern "C" int32_t
+pc_host_mobile_skin(uint8_t* rgba, int32_t count, int32_t* dark)
+{
+	const BMobileKit::Skin& skin = BMobileKit::CurrentSkin();
+	const rgb_color* colours = (const rgb_color*)&skin;
+	int32 n = std::min<int32>(count,
+		sizeof(BMobileKit::Skin) / sizeof(rgb_color));
+	for (int32 i = 0; i < n; i++) {
+		rgba[i * 4] = colours[i].red;
+		rgba[i * 4 + 1] = colours[i].green;
+		rgba[i * 4 + 2] = colours[i].blue;
+		rgba[i * 4 + 3] = colours[i].alpha;
+	}
+	if (dark != NULL)
+		*dark = BMobileKit::IsDarkSkin() ? 1 : 0;
+	return n;
+}
+
+
+namespace {
+
+// Mobile Kit's action sheet, which also answers Cancel (a tap above it,
+// Escape) to its owner: -1.
+class PcActionSheet : public BMobileKit::ActionSheet {
+public:
+	PcActionSheet(BWindow* owner, const char* title, int32 id)
+		:
+		BMobileKit::ActionSheet(owner, title),
+		fOwner(owner),
+		fId(id)
+	{
+	}
+
+	virtual void MessageReceived(BMessage* message)
+	{
+		if (message->what == 'mVok' && message->GetInt32("index", -1) >= 0)
+			fAnswered = true;
+		BMobileKit::ActionSheet::MessageReceived(message);
+	}
+
+	virtual bool QuitRequested()
+	{
+		if (!fAnswered) {
+			fAnswered = true;
+			BMessage cancel(kSheetAnswer);
+			cancel.AddInt32("id", fId);
+			cancel.AddInt32("index", -1);
+			fOwner.SendMessage(&cancel);
+		}
+		return true;
+	}
+
+private:
+	BMessenger fOwner;
+	int32 fId;
+	bool fAnswered = false;
+};
+
+} // namespace
+
+
+// Shows an action sheet over window `id` with the lines of `items` (the
+// `destructive` one red, -1 none); the answer comes back as PC_SHEET_ANSWER
+// with `sheet` in id.
+extern "C" int32_t
+pc_host_action_sheet(int32_t id, int32_t sheet, const char* title,
+	const char* items, int32_t destructive)
+{
+	PcWindow* window = LockWindow(id);
+	if (window == NULL)
+		return 0;
+	PcActionSheet* panel = new PcActionSheet(window,
+		title != NULL ? title : "", sheet);
+	window->Unlock();
+	int32 index = 0;
+	const char* line = items != NULL ? items : "";
+	while (*line != '\0') {
+		const char* end = strchr(line, '\n');
+		BString label(line, end != NULL ? end - line : (int32)strlen(line));
+		BMessage message(kSheetAnswer);
+		message.AddInt32("id", sheet);
+		message.AddInt32("index", index);
+		panel->AddAction(label.String(), message, index == destructive
+			? BMobileKit::B_ACTION_DESTRUCTIVE : BMobileKit::B_ACTION_DEFAULT);
+		index++;
+		if (end == NULL)
+			break;
+		line = end + 1;
+	}
+	panel->Open();
+	return 1;
+}
+
+
+// A short confirmation in the middle of window `id` (Mobile Kit's toast).
+extern "C" void
+pc_host_toast(int32_t id, const char* text)
+{
+	PcWindow* window = LockWindow(id);
+	if (window == NULL)
+		return;
+	BMobileKit::ShowToast(window, text);
+	window->Unlock();
+}
+
+
+// Whether window `id` shows the touch presentation.
+extern "C" int32_t
+pc_host_mobile_view(int32_t id)
+{
+	PcWindow* window = LockWindow(id);
+	if (window == NULL)
+		return 0;
+	bool mobile = window->IsMobileView();
+	window->Unlock();
+	return mobile ? 1 : 0;
+}
+
+
+// air/OS Mobile: whether egui has a text field focused in the window, so the
+// shell's keyboard comes up with it (the window's input method awareness).
+extern "C" void
+pc_host_text_input(int32_t id, int32_t wanted)
+{
+	std::lock_guard<std::mutex> lock(sWindowsLock);
+	std::map<int32, PcWindow*>::iterator found = sWindows.find(id);
+	if (found == sWindows.end() || !found->second->SetTextWantedSoon(wanted != 0))
+		return;
+	BMessage message(kTextInput);
+	message.AddBool("wanted", wanted != 0);
+	found->second->PostMessage(&message);
 }

@@ -406,6 +406,34 @@ impl EffectcraftApp {
             }
         }
         ui.painter().rect_filled(full, 0.0, t.app_bg);
+        // air/OS Mobile: the touch layout takes the menu bar's, the Tools bar's and the dock's
+        // place.
+        if self.mobile.is_on() {
+            crate::mobile::frame(self, ui, full);
+        } else {
+            self.desktop_frame(ui, full);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        prefs_live::dropped_files(self, ui, full);
+        if !tab_had_widget_focus {
+            menus::handle_tab_shortcut(self, &ctx);
+        }
+        panels::precomp::mini_flowchart(self, &ctx);
+        panels::home::capture_thumbnail(self);
+        panels::dialogs::show(self, &ctx);
+        updates_ui::show(self, &ctx);
+        panels::scriptui_view::sync_panels(self);
+        panels::scriptui_view::show_windows(self, &ctx);
+        panels::learn::coach(self, &ctx);
+        let lift = panels::media_panels::import_card(self, ui, full);
+        self.draw_toast(ui, full, lift);
+    }
+
+    /// The desktop layout: the menu bar, the Tools bar and the dock (the touch layout replaces
+    /// them: `mobile`).
+    fn desktop_frame(&mut self, ui: &mut egui::Ui, full: egui::Rect) {
+        let ctx = ui.ctx().clone();
+        let t = self.tokens;
         let mut top = full.min.y;
         if self.ui.show_menu_bar {
             let mb = egui::Rect::from_min_size(full.min, egui::vec2(full.width(), 24.0));
@@ -422,20 +450,6 @@ impl EffectcraftApp {
         // After the shortcuts, menus and header, which can replace the project (New, Open).
         self.ui.timeline.scope_links(self.session.script_ui.project_epoch);
         self.dock_area(ui, body);
-        #[cfg(not(target_arch = "wasm32"))]
-        prefs_live::dropped_files(self, ui, full);
-        if !tab_had_widget_focus {
-            menus::handle_tab_shortcut(self, &ctx);
-        }
-        panels::precomp::mini_flowchart(self, &ctx);
-        panels::home::capture_thumbnail(self);
-        panels::dialogs::show(self, &ctx);
-        updates_ui::show(self, &ctx);
-        panels::scriptui_view::sync_panels(self);
-        panels::scriptui_view::show_windows(self, &ctx);
-        panels::learn::coach(self, &ctx);
-        let lift = panels::media_panels::import_card(self, ui, full);
-        self.draw_toast(ui, full, lift);
     }
 
     /// Workspace-layout auto-save: a background write that also runs while hidden, once the

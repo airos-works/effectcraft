@@ -253,6 +253,11 @@ impl Platform for Haiku {
         );
     }
 
+    /// air/OS Mobile: the shell's keyboard comes with a focused text field.
+    fn ime_caret(&mut self, window: WindowId, caret: Option<[f32; 4]>) {
+        host::text_input(window, caret.is_some());
+    }
+
     fn screenshot(&mut self, window: WindowId) -> egui::ColorImage {
         let Some(surface) = self.surfaces.get_mut(&window) else { return egui::ColorImage::default() };
         match &mut surface.gpu {

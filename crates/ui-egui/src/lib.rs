@@ -36,6 +36,8 @@ pub mod integration;
 pub mod icons;
 pub mod menu_keys;
 pub mod menus;
+// air/OS: the touch layout (air/OS Mobile).
+pub mod mobile;
 pub mod native_menu;
 pub mod panels;
 mod pointer_wrap;
@@ -252,6 +254,8 @@ impl Playback {
 
 pub struct EffectcraftApp {
     pub session: Session,
+    /// air/OS: the touch layout, while the host shows the mobile view.
+    pub mobile: mobile::Mobile,
     pub ui: UiState,
     workspace_store: workspace_state::WorkspaceStore,
     pub tokens: Tokens,

@@ -150,6 +150,8 @@ pub enum WindowInput<'a> {
         dy: f32,
         modifiers: u32,
         gesture: Option<i32>,
+        /// The deltas are the pixels a finger moved (air/OS Mobile's touch scrolling).
+        pixels: bool,
     },
     /// A key, with the platform's key code, its unmodified character and the text it typed.
     Key {
@@ -436,9 +438,11 @@ impl<P: Platform> Viewports<P> {
                 w.buttons = buttons;
             }
             WindowInput::PointerGone => w.events.push(Event::PointerGone),
-            WindowInput::Wheel { dx, dy, modifiers, gesture } => {
+            WindowInput::Wheel { dx, dy, modifiers, gesture, pixels } => {
                 w.set_modifiers(modifiers);
-                wheel(w, dx, dy, gesture, self.ctx.options(|o| o.input_options.line_scroll_speed));
+                // A finger's pixels follow it exactly: points per window pixel.
+                let line = if pixels { scale / w.pixels_per_point.max(0.01) } else { self.ctx.options(|o| o.input_options.line_scroll_speed) };
+                wheel(w, dx, dy, gesture, line);
             }
             WindowInput::Key { pressed, code, raw_char, modifiers, text } => key(w, pressed, code, raw_char, modifiers, text, paste),
             WindowInput::Modifiers(bits) => w.set_modifiers(bits),

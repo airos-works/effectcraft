@@ -286,12 +286,12 @@ fn a_touchpad_gesture_scrolls_its_window_and_ends_a_pass_after_its_last_movement
     let seen: Seen = Rc::default();
     frame(&ctx, &v, show_child(&seen));
     let window = log.borrow().opened[0].0;
-    let wheel = |dy: f32, phase: i32| WindowInput::Wheel { dx: 0.0, dy, modifiers: 0, gesture: Some(phase) };
+    let wheel = |dy: f32, phase: i32| WindowInput::Wheel { dx: 0.0, dy, modifiers: 0, gesture: Some(phase), pixels: false };
     v.input(window, wheel(0.0, gesture::BEGAN));
     v.input(window, wheel(0.5, 2));
     v.input(window, wheel(0.0, gesture::ENDED));
     // A mouse wheel elsewhere stays whole lines.
-    v.input(ROOT_WINDOW, WindowInput::Wheel { dx: 0.0, dy: 1.0, modifiers: 0, gesture: None });
+    v.input(ROOT_WINDOW, WindowInput::Wheel { dx: 0.0, dy: 1.0, modifiers: 0, gesture: None, pixels: false });
     let phases = |events: &[egui::Event]| -> Vec<(egui::TouchPhase, egui::MouseWheelSource)> {
         events
             .iter()

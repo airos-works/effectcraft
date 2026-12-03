@@ -244,10 +244,42 @@ impl Shell {
                 }
                 kind::COLORS => {
                     self.check_density();
+                    if self.app.mobile.is_on() {
+                        self.mobile_view(true);
+                    }
+                    self.viewports.request(ViewportId::ROOT, Duration::ZERO);
+                }
+                // air/OS Mobile: the main window's touch presentation came or went.
+                kind::MOBILE_VIEW if ev.window == self.root => {
+                    self.mobile_view(ev.x != 0.0);
+                    self.viewports.request(ViewportId::ROOT, Duration::ZERO);
+                }
+                kind::SHEET_ANSWER => {
+                    self.app.mobile_answer(ev.id as u32, ev.x as i32);
                     self.viewports.request(ViewportId::ROOT, Duration::ZERO);
                 }
                 _ => {}
             }
+        }
+    }
+
+    /// air/OS Mobile: the touch layout on or off, with the kit's touch target and colours.
+    fn mobile_view(&mut self, on: bool) {
+        let (raw, dark) = host::mobile_skin();
+        let skin = effectcraft_ui_egui::mobile::metal::Skin::from_rgba(&raw, dark);
+        self.app.mobile.set_view(on, host::touch_target(), skin);
+        log::info!(target: LOG, "mobile view {}, touch target {} px", if on { "on" } else { "off" }, host::touch_target());
+    }
+
+    /// The touch layout's action sheets and confirmations, for the host to show.
+    fn mobile_output(&mut self) {
+        for sheet in self.app.mobile.take_requests() {
+            if !host::action_sheet(self.root, sheet.id, &sheet.title, &sheet.items, sheet.destructive) {
+                self.app.mobile_answer(sheet.id, -1);
+            }
+        }
+        for text in self.app.mobile.take_toasts() {
+            host::toast(self.root, &text);
         }
     }
 
@@ -327,6 +359,7 @@ impl Shell {
         if self.viewports.finish(ViewportId::ROOT, out).close_root {
             self.quit = true;
         }
+        self.mobile_output();
         if self.health.as_ref().is_some_and(|h| h.fault().is_some()) {
             // The next pass draws in software.
             self.viewports.request(ViewportId::ROOT, Duration::ZERO);
@@ -369,7 +402,7 @@ fn window_input<'a>(ev: &RawEvent, text: &'a str) -> Option<WindowInput<'a>> {
         kind::POINTER_GONE => WindowInput::PointerGone,
         // A wheel's whole steps, or (`repeat` 1) a touchpad's scroll gesture with its unrounded
         // steps and its phase in `clicks` (`host.cpp`).
-        kind::WHEEL => WindowInput::Wheel { dx: ev.dx, dy: ev.dy, modifiers: ev.modifiers, gesture: (ev.repeat != 0).then_some(ev.clicks) },
+        kind::WHEEL => WindowInput::Wheel { dx: ev.dx, dy: ev.dy, modifiers: ev.modifiers, gesture: (ev.repeat != 0).then_some(ev.clicks), pixels: ev.repeat == 2 },
         kind::KEY_DOWN | kind::KEY_UP => {
             WindowInput::Key { pressed: ev.kind == kind::KEY_DOWN, code: ev.key, raw_char: ev.raw_char, modifiers: ev.modifiers, text }
         }
