@@ -65,14 +65,14 @@ This independent fork ports [EffectCraft by the ArtCraft team](https://github.co
 <!-- airos-ci:latest-builds:start -->
 ## Latest builds
 
-Built automatically by air/OS CI from commit `0b47cbe` on 2026-11-07 ([all files](https://github.com/airos-works/effectcraft/releases/tag/latest)).
+Built automatically by air/OS CI from commit `a289517` on 2026-12-03 ([all files](https://github.com/airos-works/effectcraft/releases/tag/latest)).
 
 | Architecture | Package |
 |---|---|
-| arm64 | [effectcraft-0.21.0.airos1-1-arm64.hpkg](https://github.com/airos-works/effectcraft/releases/download/latest/effectcraft-0.21.0.airos1-1-arm64.hpkg) |
-| x86_64 | [effectcraft-0.21.0.airos1-1-x86_64.hpkg](https://github.com/airos-works/effectcraft/releases/download/latest/effectcraft-0.21.0.airos1-1-x86_64.hpkg) |
+| arm64 | [effectcraft-0.21.0.airos1-3-arm64.hpkg](https://github.com/airos-works/effectcraft/releases/download/latest/effectcraft-0.21.0.airos1-3-arm64.hpkg) |
+| x86_64 | [effectcraft-0.21.0.airos1-3-x86_64.hpkg](https://github.com/airos-works/effectcraft/releases/download/latest/effectcraft-0.21.0.airos1-3-x86_64.hpkg) |
 
-Install with `pkgman install <file>`, or copy the file into `/boot/system/packages`. Haiku SDK: x86_64 hrev60207-2472-gb062da1ebf, arm64 hrev60207-2472-gb062da1ebf.
+Install with `pkgman install <file>`, or copy the file into `/boot/system/packages`. Haiku SDK: x86_64 hrev60207-3355-gf91755bd03, arm64 hrev60207-3355-gf91755bd03.
 <!-- airos-ci:latest-builds:end -->
 
 ## What EffectCraft is
