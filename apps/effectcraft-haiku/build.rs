@@ -4,6 +4,7 @@
 //! and its binary says it needs Haiku.
 
 fn main() {
+    println!("cargo:rerun-if-changed=native/mobile-kit/MobileKit.h");
     for f in ["native/host.cpp", "native/audio.cpp", "native/media.cpp"] {
         println!("cargo:rerun-if-changed={f}");
     }

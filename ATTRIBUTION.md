@@ -140,3 +140,9 @@ and the app does not show them: the header and About dialog show EffectCraft's o
 (see [`docs/brand/README.md`](docs/brand/README.md)).
 
 - Appearance theme previews, drawn procedurally from original shapes: `crates/ui-egui/src/panels/settings.rs` (original work, MIT OR Apache-2.0).
+
+## Native air/OS controls
+
+| Asset | Author | Source | Licence | Use |
+| --- | --- | --- | --- | --- |
+| `apps/effectcraft-haiku/native/mobile-kit/MobileKit.h` (glyph paths) | Pictogrammers and contributors | [Material Design Icons 7.4.47](https://github.com/Templarian/MaterialDesign-SVG/tree/v7.4.47) | Apache-2.0 | Outlines adapted to BShape for Mobile Kit controls |
