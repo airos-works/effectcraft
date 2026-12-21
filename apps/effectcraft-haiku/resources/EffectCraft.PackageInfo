@@ -1,5 +1,5 @@
 name effectcraft
-version 0.21.0~airos1-8
+version 0.27.1~airos1-1
 architecture x86_64
 summary "Motion graphics and visual effects compositor"
 description "EffectCraft for air/OS: the Rust motion graphics and effects compositor with native windows, file panels and clipboard; the compositor, effects and exports run on Vulkan on supported hardware, with a software fallback; preview audio and extra footage formats through the Media Kit."
@@ -9,8 +9,8 @@ copyrights { "2026 EffectCraft contributors" }
 licenses { "MIT" "Apache v2" }
 urls { "https://github.com/airos-works/effectcraft" }
 provides {
-    effectcraft = 0.21.0
-    app:EffectCraft = 0.21.0
+    effectcraft = 0.27.1
+    app:EffectCraft = 0.27.1
 }
 requires {
     haiku >= r1~beta6
