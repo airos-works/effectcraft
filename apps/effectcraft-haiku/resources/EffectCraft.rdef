@@ -9,8 +9,8 @@ resource app_flags B_SINGLE_LAUNCH;
 // window draws its touch layout there (Mobile Kit).
 resource(1, "Mobile Kit") #'MOBV' $"01";
 resource app_version {
-    major = 0, middle = 21, minor = 0, variety = B_APPV_DEVELOPMENT, internal = 1,
-    short_info = "EffectCraft 0.21.0",
+    major = 0, middle = 27, minor = 1, variety = B_APPV_DEVELOPMENT, internal = 1,
+    short_info = "EffectCraft 0.27.1",
     long_info = "EffectCraft motion graphics and visual effects for air/OS (MIT or Apache-2.0)."
 };
 resource vector_icon { import "EffectCraft.hvif" };

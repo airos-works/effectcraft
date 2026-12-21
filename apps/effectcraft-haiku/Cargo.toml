@@ -19,6 +19,9 @@ path = "src/main.rs"
 
 [dependencies]
 effectcraft-engine.workspace = true
+effectcraft-automation.workspace = true
+craft-control.workspace = true
+craft-automation.workspace = true
 effectcraft-host.workspace = true
 effectcraft-ui-egui.workspace = true
 effectcraft-media.workspace = true

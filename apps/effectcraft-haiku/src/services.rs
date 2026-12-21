@@ -63,6 +63,9 @@ pub fn next_event() -> Option<(RawEvent, String)> {
 /// suggested name or folder, and the extensions offered.
 fn panel(dialog: &FileDialog) -> (i32, String, Vec<String>) {
     match dialog {
+        FileDialog::Script { exts, any, many, start, .. } => (if *many { 3 } else { 0 }, start.clone(), if *any { Vec::new() } else { exts.clone() }),
+        FileDialog::ScriptFolder { start, .. } => (2, start.clone(), Vec::new()),
+        FileDialog::ScriptSave { default, exts, any, .. } => (1, default.clone(), if *any { Vec::new() } else { exts.clone() }),
         FileDialog::Open { exts, many } => (if *many { 3 } else { 0 }, String::new(), exts.clone()),
         FileDialog::OpenProject => (0, String::new(), vec!["ecproj".into(), "ecprojx".into()]),
         FileDialog::Folder => (2, String::new(), Vec::new()),
@@ -70,12 +73,13 @@ fn panel(dialog: &FileDialog) -> (i32, String, Vec<String>) {
     }
 }
 
-fn title(dialog: &FileDialog) -> &'static str {
+fn title(dialog: &FileDialog) -> &str {
     match dialog {
-        FileDialog::Open { .. } => "EffectCraft: Open",
+        FileDialog::Script { prompt, .. } | FileDialog::ScriptFolder { prompt, .. } | FileDialog::ScriptSave { prompt, .. } if !prompt.is_empty() => prompt,
+        FileDialog::Script { .. } | FileDialog::Open { .. } => "EffectCraft: Open",
         FileDialog::OpenProject => "EffectCraft: Open Project",
-        FileDialog::Folder => "EffectCraft: Choose Folder",
-        FileDialog::Save { .. } => "EffectCraft: Save",
+        FileDialog::ScriptFolder { .. } | FileDialog::Folder => "EffectCraft: Choose Folder",
+        FileDialog::ScriptSave { .. } | FileDialog::Save { .. } => "EffectCraft: Save",
     }
 }
 
@@ -101,7 +105,7 @@ pub fn show_async(dialog: FileDialog, done: DialogDone) {
     let (mode, name, exts) = panel(&dialog);
     let earlier: Vec<DialogDone> = WAITING.with_borrow_mut(|w| w.drain().map(|(_, (_, d))| d).collect());
     for d in earlier {
-        d(Vec::new());
+        d(Ok(Vec::new()));
     }
     host::file_panel(id, mode, &name, &exts.iter().map(String::as_str).collect::<Vec<_>>(), title(&dialog));
     WAITING.with_borrow_mut(|w| w.insert(id, (dialog, done)));
@@ -110,7 +114,7 @@ pub fn show_async(dialog: FileDialog, done: DialogDone) {
 /// A panel's answer (`DIALOG_ANSWER`): to the command that asked, if it still waits.
 pub fn answer(id: i32, ok: bool, text: &str) {
     let Some((dialog, done)) = WAITING.with_borrow_mut(|w| w.remove(&id)) else { return };
-    done(if ok { picked(&dialog, text) } else { Vec::new() });
+    done(Ok(if ok { picked(&dialog, text) } else { Vec::new() }));
 }
 
 /// Shows a panel and waits for its answer (the blocking `Hooks::pick_*`, which settings and
@@ -141,9 +145,8 @@ pub fn install(app: &mut EffectcraftApp) {
     h.pick_files = Some(Box::new(|exts: &[&str]| pick_blocking(FileDialog::Open { exts: exts.iter().map(|e| (*e).to_string()).collect(), many: true })));
     h.pick_open_project = Some(Box::new(|| pick_blocking(FileDialog::OpenProject).into_iter().next()));
     h.pick_folder = Some(Box::new(|| pick_blocking(FileDialog::Folder).into_iter().next()));
-    h.pick_save = Some(Box::new(|name: &str| {
-        pick_blocking(FileDialog::Save { default: name.to_string(), ext: "ecproj".into(), project: true }).into_iter().next()
-    }));
+    h.pick_save =
+        Some(Box::new(|name: &str| pick_blocking(FileDialog::Save { default: name.to_string(), ext: "ecproj".into(), project: true }).into_iter().next()));
     h.pick_save_file = Some(Box::new(|name: &str, ext: &str| {
         pick_blocking(FileDialog::Save { default: name.to_string(), ext: ext.to_string(), project: false }).into_iter().next()
     }));

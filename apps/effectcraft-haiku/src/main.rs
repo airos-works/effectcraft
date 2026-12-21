@@ -129,7 +129,11 @@ fn native_main() -> Result<(), String> {
     effectcraft_engine::logging::install_panic_hook();
     let Some(Args { control_port, files, demo, home }) = parse_args(std::env::args().skip(1), std::env::var("EFFECTCRAFT_CONTROL_PORT").ok())? else {
         let sha = option_env!("EFFECTCRAFT_BUILD_SHA").unwrap_or("");
-        println!("EffectCraft {} for air/OS{}", env!("CARGO_PKG_VERSION"), if sha.is_empty() { String::new() } else { format!(" ({})", sha.get(..12).unwrap_or(sha)) });
+        println!(
+            "EffectCraft {} for air/OS{}",
+            env!("CARGO_PKG_VERSION"),
+            if sha.is_empty() { String::new() } else { format!(" ({})", sha.get(..12).unwrap_or(sha)) }
+        );
         return Ok(());
     };
     // Before the log file, the preferences or the recovery records are touched: a second launch
@@ -142,7 +146,7 @@ fn native_main() -> Result<(), String> {
         std::process::exit(0);
     }
     if let Some(dir) = effectcraft_host::config_dir() {
-        match effectcraft_engine::logging::attach_session_log(&effectcraft_engine::logging::log_dir(Some(&dir))) {
+        match effectcraft_engine::logging::attach_session_log_with_header(&effectcraft_engine::logging::log_dir(Some(&dir)), "EffectCraft for air/OS\n") {
             Ok(path) => log::info!("EffectCraft {} for air/OS, log file {}", env!("CARGO_PKG_VERSION"), path.display()),
             Err(e) => log::warn!("no log file: {e}"),
         }
@@ -156,9 +160,13 @@ fn native_main() -> Result<(), String> {
     }
     log::info!("{workers} worker threads ({cpus} processors)");
     // Bound before the window opens, as the desktop app does: a port in use ends the launch.
-    if let Some(port) = control_port {
-        std::net::TcpListener::bind(("127.0.0.1", port)).map_err(|e| format!("control server failed to bind 127.0.0.1:{port}: {e}"))?;
-    }
+    let (control, _token_file) = if let Some(port) = control_port {
+        let listener = control_server::bind(port).ok_or_else(|| format!("cannot listen on port {port}"))?;
+        let (token, file) = control_auth(port)?;
+        (Some((listener, token)), file)
+    } else {
+        (None, None)
+    };
     let scale = host::ui_scale();
     // The main window opens before the interface starts, so it shows at once. Upstream's default
     // window (1680 × 1020 points) where the monitor has room, else most of it.
@@ -183,6 +191,7 @@ fn native_main() -> Result<(), String> {
         .spawn(move || {
             let result = guard::guard("Interface", || {
                 let ctx = egui::Context::default();
+                effectcraft_ui_egui::framework::install(&ctx)?;
                 EffectcraftApp::install_ime_reset_hooks(&ctx);
                 let mut session = effectcraft_host::session();
                 // Render Queue outputs get their file types.
@@ -199,7 +208,6 @@ fn native_main() -> Result<(), String> {
                 }
                 session.check_footage_on_open = true;
                 session.autosave.background = true;
-                session.disk_salt_background = true;
                 if let Some(dir) = effectcraft_host::config_dir() {
                     let plugins = dir.join(effectcraft_engine::commands::PLUGINS_DIR);
                     if plugins.is_dir() {
@@ -249,8 +257,8 @@ fn native_main() -> Result<(), String> {
                     app.offer_recovery(r);
                 }
                 services::install(&mut app);
-                if let Some(port) = control_port {
-                    app = app.with_control(control_server::start(port, ctx.clone()));
+                if let Some((listener, token)) = control {
+                    app = app.with_control(control_server::start(listener, ctx.clone(), token));
                 }
                 let mut shell = shell::Shell::new(app, ctx, root, scale, renderer)?;
                 shell.run();
@@ -294,5 +302,32 @@ mod tests {
         assert_eq!(worker_threads(32, Some("8")), 8);
         assert_eq!(worker_threads(32, Some("0")), 4);
         assert_eq!(worker_threads(32, Some("x")), 4);
+    }
+}
+
+#[cfg(target_os = "haiku")]
+/// The `--control PORT` channel's token (#2122): `EFFECTCRAFT_CONTROL_TOKEN`, or a new random one
+/// written to `control/PORT.token` in the settings folder, readable only by this user, where
+/// `effectcraft-cli --bridge PORT` finds it. The file is removed when the app ends. Without a
+/// file and without the variable no client could connect, so the launch stops instead.
+fn control_auth(port: u16) -> Result<(String, Option<craft_control::auth::TokenFile>), String> {
+    let app = effectcraft_automation::control_token::app(
+        effectcraft_host::config_dir,
+        effectcraft_host::app_dirs::current().mode == effectcraft_host::app_dirs::Mode::Platform,
+    );
+    let token = effectcraft_automation::control_token::launch_token(&app)?;
+    let written = app
+        .token_path(port)
+        .ok_or_else(|| "there is no settings folder".to_string())
+        .and_then(|file| app.write_token_file(&file, &token).map(|()| file.clone()).map_err(|e| format!("{}: {e}", file.display())));
+    match written {
+        Ok(file) => {
+            log::info!("control token file: {}", file.display());
+            Ok((token.clone(), Some(craft_control::auth::TokenFile(file, token))))
+        }
+        Err(_) if app.env_token().is_some() => Ok((token, None)),
+        Err(e) => Err(format!(
+            "cannot keep the control token for --control {port} ({e}); clients need it to connect: set EFFECTCRAFT_CONFIG_DIR or EFFECTCRAFT_CONTROL_DIR to a folder you own, or EFFECTCRAFT_CONTROL_TOKEN"
+        )),
     }
 }
